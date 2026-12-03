@@ -1,4 +1,13 @@
-import { encodeAbiParameters, encodePacked, isAddressEqual, type Address, type Hex } from "viem";
+import {
+  encodeAbiParameters,
+  encodePacked,
+  erc20Abi,
+  isAddressEqual,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
+import { REFILL_LEDGER_ABI } from "./abis.js";
 import { ADDR, ADDR_F1, ADDR_M2 } from "./addresses.js";
 import { getDelegationHash, ROOT_AUTHORITY, type Caveat, type Delegation, type JipsaPolicy } from "./delegation.js";
 
@@ -259,10 +268,11 @@ export interface F1EnforcerAddresses {
   spendBackedRefillEnforcer?: Address;
 }
 
-function resolveF1Addresses(
+/** `needed`에 적은 주소만 있다고 보장한다 */
+function resolveF1Addresses<K extends keyof F1EnforcerAddresses>(
   override: Partial<F1EnforcerAddresses> | undefined,
-  needed: readonly (keyof F1EnforcerAddresses)[],
-): Required<F1EnforcerAddresses> {
+  needed: readonly K[],
+): Required<Pick<F1EnforcerAddresses, K>> {
   const merged = { ...ADDR_F1, ...override };
   const missing = needed.filter((k) => !merged[k]);
   if (missing.length > 0) {
@@ -270,7 +280,7 @@ function resolveF1Addresses(
       `F1 enforcer 주소가 없습니다: ${missing.join(", ")} — 배포 후 ADDR_F1을 채우거나 인자로 넘기세요`,
     );
   }
-  return merged as Required<F1EnforcerAddresses>;
+  return merged as unknown as Required<Pick<F1EnforcerAddresses, K>>;
 }
 
 function defaultStartDate(startDate?: bigint): bigint {
@@ -279,6 +289,7 @@ function defaultStartDate(startDate?: bigint): bigint {
 
 /** 충전이 한 번도 통과할 수 없는 정책을 거부한다 */
 function assertRefillPolicy(policy: RefillPolicy): void {
+  if (policy.threshold <= 0n) throw new Error("threshold는 0보다 커야 합니다 (잔액이 0보다 작을 수 없습니다)");
   if (policy.refillAmount <= 0n) throw new Error("refillAmount는 0보다 커야 합니다");
   if (policy.refillAmount > policy.periodCap) {
     throw new Error("refillAmount가 periodCap보다 크면 충전이 한 번도 통과하지 못합니다");
@@ -346,6 +357,11 @@ export function buildRefillCaveats(
 /** `SpendBackedRefillEnforcer.MAX_SPEND_DELEGATIONS` */
 export const MAX_SPEND_DELEGATIONS = 8;
 
+/** 중복을 없애고 오름차순으로 정렬한다. 길이가 같은 소문자 hex는 문자열 순서가 곧 숫자 순서다 */
+function uniqueSorted(hashes: readonly Hex[]): Hex[] {
+  return [...new Set(hashes.map((h) => h.toLowerCase() as Hex))].sort();
+}
+
 /**
  * 출처: src/enforcers/SpendBackedRefillEnforcer.sol `getTermsInfo`
  * `terms.length == 320 + 32n` — `abi.encode(gate, registry, token, spender, threshold, refillAmount,
@@ -364,8 +380,7 @@ export function spendBackedRefillTerms(
   initialFloat: bigint,
   spendHashes: readonly Hex[],
 ): Hex {
-  // 길이가 같은 소문자 hex는 문자열 순서가 곧 숫자 순서다
-  const hashes = [...new Set(spendHashes.map((h) => h.toLowerCase() as Hex))].sort();
+  const hashes = uniqueSorted(spendHashes);
   if (hashes.length === 0 || hashes.length > MAX_SPEND_DELEGATIONS) {
     throw new Error(`승인할 지출 위임은 1~${MAX_SPEND_DELEGATIONS}개여야 합니다 (받은 수: ${hashes.length})`);
   }
@@ -409,6 +424,34 @@ function spendLedgerHash(d: Delegation, spender: Address): Hex {
 }
 
 /**
+ * 충전 위임에 넣을 `initialFloat` = 지출용 계정 잔액 + 승인할 위임들에 **이미 쌓인** 지출 누계.
+ *
+ * 잔액만 넣으면 지난 지출만큼 공짜 충전 여유가 생긴다. 누계를 더하면 충전 위임만 다시 발급해도 새로
+ * 발급한 것과 조건이 같다. 잔액과 누계는 같은 블록에서 읽는다 — 그 사이에 지출이 끼면 값이 어긋난다.
+ */
+export async function initialFloatFromChain(
+  client: Pick<PublicClient, "getBlockNumber" | "readContract">,
+  spender: Address,
+  spendDelegations: readonly Delegation[],
+): Promise<bigint> {
+  const hashes = uniqueSorted(spendDelegations.map((d) => spendLedgerHash(d, spender)));
+  const blockNumber = await client.getBlockNumber();
+  const amounts = await Promise.all([
+    client.readContract({ address: ADDR.tKRW, abi: erc20Abi, functionName: "balanceOf", args: [spender], blockNumber }),
+    ...hashes.map((hash) =>
+      client.readContract({
+        address: ADDR.erc20TransferAmountEnforcer,
+        abi: REFILL_LEDGER_ABI,
+        functionName: "spentMap",
+        args: [ADDR.delegationManager, hash],
+        blockNumber,
+      }),
+    ),
+  ]);
+  return amounts.reduce((sum, x) => sum + x, 0n);
+}
+
+/**
  * 지출 증명 기반 충전 위임의 caveat 묶음을 **확정된 순서로** 만든다.
  *
  * ① Timestamp ② **SpendBackedRefill** ③ ERC20PeriodTransfer ④ LimitedCalls
@@ -417,11 +460,13 @@ function spendLedgerHash(d: Delegation, spender: Address): Hex {
  * 침해되어도 메인 유출은 시간과 무관하게 `승인된 지출 + threshold + refillAmount` 미만이다.
  * 설계: docs/design/F1_1_SpendBackedRefill.md
  *
- * ⚠️ 재발급할 때는 지출·게이트 위임도 **새 salt로 함께** 만들 것. 지출 누계가 쌓인 위임을 다시 넘기면
- *    그 누계만큼 충전 여유가 생긴다. 이전 충전 위임은 메인 지갑이 `disableDelegation`으로 끈다.
+ * ⚠️ 재발급할 때는 이전 충전 위임을 메인 지갑이 `disableDelegation`으로 끌 것. 켜 두면 같은 지출이
+ *    두 충전 위임을 모두 연다.
+ * ⚠️ 승인할 지출 위임을 추가하면 충전 위임도 다시 발급할 것. 목록에 없는 지출은 누계에 들어가지 않아
+ *    충전이 멈춘다.
  *
  * @param spendDelegations 승인할 지출·게이트 위임. 해시에 서명이 들어가지 않으므로 서명 전이어도 된다
- * @param initialFloat 발급 시점의 지출용 계정 잔액 (체인에서 읽은 값)
+ * @param initialFloat `initialFloatFromChain(client, policy.spender, spendDelegations)`의 값. 잔액만 넣지 말 것
  * @param startDate 기간 enforcer 기준 시각 — `buildCaveats`와 같은 규칙 (생략 시 로컬 시각 − 여유)
  * @param addresses F1 enforcer 주소. 생략하면 `ADDR_F1`을 쓴다
  */

@@ -262,6 +262,45 @@ contract SpendBackedRefillTest is F11TestBase {
         assertLt(token.balanceOf(thief), LOSS_BOUND);
     }
 
+    /// @dev 지출 누계가 쌓인 위임을 그대로 두고 충전 위임만 다시 발급한 뒤, 키를 훔친 쪽이 가져가는 금액
+    function _stolenAfterReissue(bool addPriorSpent_) internal returns (uint256) {
+        Delegation memory old_ = _backedLoose(0);
+        for (uint256 i = 0; i < 4; i++) {
+            _redeem(keeper, old_, _refillExec());
+            _spendDownTo(200e6);
+        }
+        vm.prank(main);
+        delegationManager.disableDelegation(old_);
+
+        uint256 float_ = token.balanceOf(spending) + (addPriorSpent_ ? _approvedSpent() : 0);
+        bytes memory terms_ = _backedTerms(spending, REFILL, float_, _approvedHashes());
+        _drainUntilBlocked(_signRefill(_backedCaveats(terms_, FUNDING, PERIOD, 3_000), 1));
+        return token.balanceOf(thief);
+    }
+
+    function test_08_ReissueMustCountPriorSpend() public {
+        uint256 snap_ = vm.snapshotState();
+        assertLt(_stolenAfterReissue(true), LOSS_BOUND);
+
+        // 대조: 잔액만 넣으면 지난 지출만큼 여유가 생겨 상한을 넘는다
+        vm.revertToState(snap_);
+        assertGt(_stolenAfterReissue(false), LOSS_BOUND);
+    }
+
+    /// @dev 승인되지 않은 지출(주인의 직접 회수 포함)이 기준만큼 쌓이면 충전이 멈추고, 재발급하면 풀린다
+    function test_08_UnapprovedOutflowStopsRefillUntilReissue() public {
+        Delegation memory d_ = _backedLoose(0);
+        _redeem(keeper, d_, _refillExec());
+        vm.prank(spending);
+        assertTrue(token.transfer(main, THRESHOLD));
+        _spendDownTo(0);
+        vm.expectRevert(_ledgerError(0, REFILL, REFILL - THRESHOLD));
+        _redeem(keeper, d_, _refillExec());
+
+        bytes memory terms_ = _backedTerms(spending, REFILL, _approvedSpent(), _approvedHashes());
+        _assertRefills(_signRefill(_backedCaveats(terms_, FUNDING, PERIOD, 3_000), 1));
+    }
+
     // ---------- 9. 낯선 주소가 훅을 직접 호출 ----------
 
     function test_09_DirectHookCallDoesNotTouchManagerLedger() public {

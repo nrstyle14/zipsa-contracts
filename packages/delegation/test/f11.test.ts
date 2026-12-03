@@ -7,6 +7,7 @@ import {
   buildGateCaveats,
   buildSpendBackedRefillCaveats,
   buildSpendCaveats,
+  initialFloatFromChain,
   limitedCallsTerms,
   periodTransferTerms,
   spendBackedRefillTerms,
@@ -140,6 +141,12 @@ describe("buildSpendBackedRefillCaveats", () => {
     expect(build([{ ...SPEND, signature: "0x1234" }])).toEqual(build([SPEND]));
   });
 
+  it("threshold가 0이면 거부한다 (충전이 한 번도 통과할 수 없다)", () => {
+    expect(() => buildSpendBackedRefillCaveats({ ...REFILL, threshold: 0n }, [SPEND], 0n, START_DATE, F1)).toThrow(
+      /threshold/,
+    );
+  });
+
   it("누적 총액 caveat이 없는 위임은 거부한다", () => {
     const noLedger = {
       ...SPEND,
@@ -174,6 +181,33 @@ describe("buildSpendBackedRefillCaveats", () => {
     expect(() =>
       buildSpendBackedRefillCaveats(REFILL, [SPEND], 0n, START_DATE, { spendBackedRefillEnforcer: undefined }),
     ).toThrow(/spendBackedRefillEnforcer/);
+  });
+});
+
+describe("initialFloatFromChain", () => {
+  type Read = { functionName: string; args: readonly unknown[]; blockNumber: bigint };
+  function mockClient(balance: bigint, spent: Record<Hex, bigint>) {
+    const reads: Read[] = [];
+    const client = {
+      getBlockNumber: async () => 123n,
+      readContract: async (r: Read) => {
+        reads.push(r);
+        return r.functionName === "balanceOf" ? balance : (spent[r.args[1] as Hex] ?? 0n);
+      },
+    } as unknown as Parameters<typeof initialFloatFromChain>[0];
+    return { client, reads };
+  }
+  const spent = { [getDelegationHash(SPEND)]: tkrw(100), [getDelegationHash(GATE)]: tkrw(20) };
+
+  it("잔액에 이미 쌓인 지출 누계를 더하고, 모두 같은 블록에서 읽는다", async () => {
+    const { client, reads } = mockClient(tkrw(5), spent);
+    expect(await initialFloatFromChain(client, SPENDER, [SPEND, GATE])).toBe(tkrw(125));
+    expect(reads.map((r) => r.blockNumber)).toEqual([123n, 123n, 123n]);
+  });
+
+  it("같은 위임을 두 번 넘겨도 한 번만 더하고, 새 위임이면 잔액과 같다", async () => {
+    expect(await initialFloatFromChain(mockClient(tkrw(5), spent).client, SPENDER, [SPEND, SPEND])).toBe(tkrw(105));
+    expect(await initialFloatFromChain(mockClient(tkrw(5), {}).client, SPENDER, [SPEND, GATE])).toBe(tkrw(5));
   });
 });
 

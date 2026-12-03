@@ -162,12 +162,12 @@ Revert data from any of these can be decoded with `decodeRevert` in
 ```bash
 git submodule update --init --recursive
 forge build
-forge test                        # 157 passed, 9 skipped (fork-only), 166 total
+forge test                        # 159 passed, 9 skipped (fork-only), 168 total
 FOUNDRY_PROFILE=fork forge test   # runs the 9 fork tests against the pinned block in foundry.toml
 
 pnpm install
 pnpm -F @jipsa/delegation typecheck
-pnpm -F @jipsa/delegation test    # 63 passed, 5 skipped (need a local fork), 68 total
+pnpm -F @jipsa/delegation test    # 66 passed, 5 skipped (need a local fork), 71 total
 ```
 
 Fork tests skip under the default profile (chain ID is not GIWA Sepolia) and run only with

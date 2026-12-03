@@ -24,6 +24,7 @@ export const ERROR_ABI: Abi = [
   // F1 — 겹치는 에러(InvalidTermsLength·AgentNotBound 등)는 Dojang과 시그니처가 같아
   // 셀렉터도 같으므로 위의 Dojang 프래그먼트로 먼저 디코딩된다. 이름·인자 형태는 동일하다.
   ...ABI.refillThresholdEnforcer.filter((f) => f.type === "error"),
+  ...ABI.spendBackedRefillEnforcer.filter((f) => f.type === "error"),
   ...ABI.boundDelegatorEnforcer.filter((f) => f.type === "error"),
   // M2-1 결제 게이트
   ...ABI.paymentGate.filter((f) => f.type === "error"),
@@ -111,6 +112,13 @@ const KNOWN_CUSTOM: Record<string, string> = {
   InvalidValue: "충전 실행에 네이티브 코인을 실을 수 없습니다",
   ZeroRefillAmount: "위임의 1회 충전량이 0입니다",
   BalanceQueryFailed: "지출용 계정의 토큰 잔액을 조회할 수 없습니다",
+
+  // ---- F1-1 지출 증명 기반 충전 (SpendBackedRefillEnforcer) ----
+  LedgerFloatNotBelowThreshold: "충전 누계가 승인된 지출 누계보다 기준 이상 앞서 있어 충전하지 않습니다",
+  LedgerQueryFailed: "승인된 지출 누계를 조회할 수 없습니다",
+  NoSpendDelegations: "충전 위임에 승인된 지출 위임이 없습니다",
+  TooManySpendDelegations: "충전 위임에 승인된 지출 위임이 너무 많습니다 (최대 8개)",
+  SpendHashesNotSorted: "충전 위임의 지출 위임 해시가 오름차순이 아니거나 중복되었습니다",
 
   // ---- F1 지출 (BoundDelegatorEnforcer) ----
   DelegatorNotBound: "위임한 지출용 계정이 어떤 주인에게도 바인딩되어 있지 않습니다",

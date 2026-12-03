@@ -62,12 +62,15 @@ export const ADDR = {
 export const ADDR_F1: {
   /** 잔액 기준 미만일 때만 충전 · 수신처 = 바인딩된 지출용 계정 · 주인 도장 */
   refillThresholdEnforcer: Address | undefined;
+  /** 위 조건 + 충전 누계가 승인된 지출 누계를 기준 이상 앞서지 않음 (F1-1, 배포 전) */
+  spendBackedRefillEnforcer: Address | undefined;
   /** 지출용 계정과 에이전트가 같은 검증된 주인에게 바인딩 */
   boundDelegatorEnforcer: Address | undefined;
   /** 총 사용 횟수 (프레임워크 v1.3.0 원본, DeployRefill.s.sol이 함께 배포) */
   limitedCallsEnforcer: Address | undefined;
 } = {
   refillThresholdEnforcer: "0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C",
+  spendBackedRefillEnforcer: undefined,
   boundDelegatorEnforcer: "0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f",
   limitedCallsEnforcer: "0x96efFEEe819Db13e6bb0A63F2057dF0Eca204533",
 };

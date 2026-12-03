@@ -1,6 +1,6 @@
-import { encodeAbiParameters, encodePacked, type Address, type Hex } from "viem";
+import { encodeAbiParameters, encodePacked, isAddressEqual, type Address, type Hex } from "viem";
 import { ADDR, ADDR_F1, ADDR_M2 } from "./addresses.js";
-import type { Caveat, JipsaPolicy } from "./delegation.js";
+import { getDelegationHash, type Caveat, type Delegation, type JipsaPolicy } from "./delegation.js";
 
 /** `IERC20.transfer(address,uint256)` 셀렉터 */
 export const TRANSFER_SELECTOR = "0xa9059cbb" as const satisfies Hex;
@@ -255,12 +255,14 @@ export interface F1EnforcerAddresses {
   refillThresholdEnforcer: Address;
   boundDelegatorEnforcer: Address;
   limitedCallsEnforcer: Address;
+  /** `buildSpendBackedRefillCaveats`에만 필요하다 */
+  spendBackedRefillEnforcer?: Address;
 }
 
 function resolveF1Addresses(
   override: Partial<F1EnforcerAddresses> | undefined,
   needed: readonly (keyof F1EnforcerAddresses)[],
-): F1EnforcerAddresses {
+): Required<F1EnforcerAddresses> {
   const merged = { ...ADDR_F1, ...override };
   const missing = needed.filter((k) => !merged[k]);
   if (missing.length > 0) {
@@ -268,15 +270,26 @@ function resolveF1Addresses(
       `F1 enforcer 주소가 없습니다: ${missing.join(", ")} — 배포 후 ADDR_F1을 채우거나 인자로 넘기세요`,
     );
   }
-  return merged as F1EnforcerAddresses;
+  return merged as Required<F1EnforcerAddresses>;
 }
 
 function defaultStartDate(startDate?: bigint): bigint {
   return startDate ?? BigInt(Math.floor(Date.now() / 1000)) - PERIOD_START_SKEW_BUFFER;
 }
 
+/** 충전이 한 번도 통과할 수 없는 정책을 거부한다 */
+function assertRefillPolicy(policy: RefillPolicy): void {
+  if (policy.refillAmount <= 0n) throw new Error("refillAmount는 0보다 커야 합니다");
+  if (policy.refillAmount > policy.periodCap) {
+    throw new Error("refillAmount가 periodCap보다 크면 충전이 한 번도 통과하지 못합니다");
+  }
+  if (policy.maxRefills <= 0n) throw new Error("maxRefills는 0보다 커야 합니다");
+}
+
 /**
  * 충전 위임 caveat 묶음을 **확정된 순서로** 만든다.
+ *
+ * ⚠️ 스펜딩 계정 키 탈취 시 시간에 비례해 유출된다. 새 발급에는 `buildSpendBackedRefillCaveats`를 써.
  *
  * ① Timestamp ② **RefillThreshold** ③ ERC20PeriodTransfer ④ LimitedCalls
  *
@@ -297,11 +310,7 @@ export function buildRefillCaveats(
   startDate?: bigint,
   addresses?: Partial<F1EnforcerAddresses>,
 ): Caveat[] {
-  if (policy.refillAmount <= 0n) throw new Error("refillAmount는 0보다 커야 합니다");
-  if (policy.refillAmount > policy.periodCap) {
-    throw new Error("refillAmount가 periodCap보다 크면 충전이 한 번도 통과하지 못합니다");
-  }
-  if (policy.maxRefills <= 0n) throw new Error("maxRefills는 0보다 커야 합니다");
+  assertRefillPolicy(policy);
 
   const f1 = resolveF1Addresses(addresses, ["refillThresholdEnforcer", "limitedCallsEnforcer"]);
   const start = defaultStartDate(startDate);
@@ -328,6 +337,120 @@ export function buildRefillCaveats(
         start,
         policy.periodDuration ?? PERIOD_DURATION_1D,
       ),
+      args: EMPTY_ARGS,
+    },
+    { enforcer: f1.limitedCallsEnforcer, terms: limitedCallsTerms(policy.maxRefills), args: EMPTY_ARGS },
+  ];
+}
+
+/** `SpendBackedRefillEnforcer.MAX_SPEND_DELEGATIONS` */
+export const MAX_SPEND_DELEGATIONS = 8;
+
+/**
+ * 출처: src/enforcers/SpendBackedRefillEnforcer.sol `getTermsInfo`
+ * `terms.length == 320 + 32n` — `abi.encode(gate, registry, token, spender, threshold, refillAmount,
+ * spendLedger, initialFloat, spendHashes)`.
+ *
+ * enforcer가 엄격한 오름차순만 받으므로 해시의 중복을 없애고 정렬해서 넣는다.
+ */
+export function spendBackedRefillTerms(
+  gate: Address,
+  registry: Address,
+  token: Address,
+  spender: Address,
+  threshold: bigint,
+  refillAmount: bigint,
+  spendLedger: Address,
+  initialFloat: bigint,
+  spendHashes: readonly Hex[],
+): Hex {
+  // 길이가 같은 소문자 hex는 문자열 순서가 곧 숫자 순서다
+  const hashes = [...new Set(spendHashes.map((h) => h.toLowerCase() as Hex))].sort();
+  if (hashes.length === 0 || hashes.length > MAX_SPEND_DELEGATIONS) {
+    throw new Error(`승인할 지출 위임은 1~${MAX_SPEND_DELEGATIONS}개여야 합니다 (받은 수: ${hashes.length})`);
+  }
+  return encodeAbiParameters(
+    [
+      { type: "address" },
+      { type: "address" },
+      { type: "address" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "bytes32[]" },
+    ],
+    [gate, registry, token, spender, threshold, refillAmount, spendLedger, initialFloat, hashes],
+  );
+}
+
+/**
+ * 장부로 쓸 수 있는 위임인지 확인하고 해시를 돌려준다.
+ * 누적 총액 caveat이 없으면 지출이 장부에 남지 않고, 둘 이상이면 한 번의 지출이 여러 번 적힌다.
+ */
+function spendLedgerHash(d: Delegation, spender: Address): Hex {
+  if (!isAddressEqual(d.delegator, spender)) {
+    throw new Error(`지출 위임의 delegator(${d.delegator})가 policy.spender(${spender})가 아닙니다`);
+  }
+  const ledgers = d.caveats.filter((c) => isAddressEqual(c.enforcer, ADDR.erc20TransferAmountEnforcer));
+  const tracksToken = ledgers[0]?.terms.toLowerCase().startsWith(ADDR.tKRW.toLowerCase());
+  if (ledgers.length !== 1 || !tracksToken) {
+    throw new Error("지출 위임에는 충전 토큰의 erc20TransferAmountEnforcer caveat이 정확히 하나 있어야 합니다");
+  }
+  return getDelegationHash(d);
+}
+
+/**
+ * 지출 증명 기반 충전 위임의 caveat 묶음을 **확정된 순서로** 만든다.
+ *
+ * ① Timestamp ② **SpendBackedRefill** ③ ERC20PeriodTransfer ④ LimitedCalls
+ *
+ * 충전 누계가 `spendDelegations`로 나간 지출 누계를 기준 이상 앞서면 충전되지 않는다. 지출용 계정의 키가
+ * 침해되어도 메인 유출은 시간과 무관하게 `승인된 지출 + threshold + refillAmount` 미만이다.
+ * 설계: docs/design/F1_1_SpendBackedRefill.md
+ *
+ * ⚠️ 재발급할 때는 지출·게이트 위임도 **새 salt로 함께** 만들 것. 지출 누계가 쌓인 위임을 다시 넘기면
+ *    그 누계만큼 충전 여유가 생긴다. 이전 충전 위임은 메인 지갑이 `disableDelegation`으로 끈다.
+ *
+ * @param spendDelegations 승인할 지출·게이트 위임. 해시에 서명이 들어가지 않으므로 서명 전이어도 된다
+ * @param initialFloat 발급 시점의 지출용 계정 잔액 (체인에서 읽은 값)
+ * @param startDate 기간 enforcer 기준 시각 — `buildCaveats`와 같은 규칙 (생략 시 로컬 시각 − 여유)
+ * @param addresses F1 enforcer 주소. 생략하면 `ADDR_F1`을 쓴다
+ */
+export function buildSpendBackedRefillCaveats(
+  policy: RefillPolicy,
+  spendDelegations: readonly Delegation[],
+  initialFloat: bigint,
+  startDate?: bigint,
+  addresses?: Partial<F1EnforcerAddresses>,
+): Caveat[] {
+  assertRefillPolicy(policy);
+  const spendHashes = spendDelegations.map((d) => spendLedgerHash(d, policy.spender));
+
+  const f1 = resolveF1Addresses(addresses, ["spendBackedRefillEnforcer", "limitedCallsEnforcer"]);
+  const start = defaultStartDate(startDate);
+
+  return [
+    { enforcer: ADDR.timestampEnforcer, terms: timestampTerms(policy.validUntil), args: EMPTY_ARGS },
+    {
+      enforcer: f1.spendBackedRefillEnforcer,
+      terms: spendBackedRefillTerms(
+        ADDR.dojangGate,
+        ADDR.bindingRegistry,
+        ADDR.tKRW,
+        policy.spender,
+        policy.threshold,
+        policy.refillAmount,
+        ADDR.erc20TransferAmountEnforcer,
+        initialFloat,
+        spendHashes,
+      ),
+      args: EMPTY_ARGS,
+    },
+    {
+      enforcer: ADDR.periodTransferEnforcer,
+      terms: periodTransferTerms(ADDR.tKRW, policy.periodCap, start, policy.periodDuration ?? PERIOD_DURATION_1D),
       args: EMPTY_ARGS,
     },
     { enforcer: f1.limitedCallsEnforcer, terms: limitedCallsTerms(policy.maxRefills), args: EMPTY_ARGS },

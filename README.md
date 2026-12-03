@@ -25,7 +25,7 @@ Verified Address as the identity source.
    but only while the spending account's balance is below the threshold **and** total refills are
    not ahead of total spending through owner-approved delegations by the threshold or more. Every
    refill is also bounded by a period cap and a total refill count. The second condition is
-   enforced by `SpendBackedRefillEnforcer`, which is not deployed yet and has not had an external
+   enforced by `SpendBackedRefillEnforcer`, which is deployed on testnet but has not had an external
    security review; the on-chain record below uses `RefillThresholdEnforcer`, which checks only
    the balance. Design notes:
    [`docs/design/F1_1_SpendBackedRefill.md`](docs/design/F1_1_SpendBackedRefill.md).
@@ -37,7 +37,7 @@ Verified Address as the identity source.
 
 ## Deployed contracts (GIWA Sepolia)
 
-All 16 deployed contracts are verified on Blockscout. Total deployment gas: **13,621,307** (initial 12 contracts: 10,841,972; automatic-refill enforcers: 1,475,025; payment gate: 1,304,310).
+All 17 contracts are verified on Blockscout. Total deployment gas: **14,642,592** (initial 12 contracts: 10,841,972; automatic-refill enforcers: 1,475,025; payment gate: 1,304,310; spend-backed refill enforcer: 1,021,285).
 
 Written by ZIPSA:
 
@@ -49,7 +49,7 @@ Written by ZIPSA:
 | `DojangCaveatEnforcer` | ERC-7710 caveat: recipient verified, agent bound, owner verified | [`0x8C9c8437C27003f3d86F438c7147668d9cC5948C`](https://sepolia-explorer.giwa.io/address/0x8C9c8437C27003f3d86F438c7147668d9cC5948C) |
 | `JipsaPerTxCapEnforcer` | ERC-7710 caveat: per-transaction amount cap | [`0xdea5DF3357e0EEf6A841d3639d115eb57b42B642`](https://sepolia-explorer.giwa.io/address/0xdea5DF3357e0EEf6A841d3639d115eb57b42B642) |
 | `RefillThresholdEnforcer` | ERC-7710 caveat: refill only a bound spending account, only below its balance threshold, exact refill amount, owner verified | [`0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C`](https://sepolia-explorer.giwa.io/address/0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C) |
-| `SpendBackedRefillEnforcer` | ERC-7710 caveat: the checks of `RefillThresholdEnforcer`, plus refills must be backed by spending through owner-approved delegations | to be deployed |
+| `SpendBackedRefillEnforcer` | ERC-7710 caveat: the checks of `RefillThresholdEnforcer`, plus refills must be backed by spending through owner-approved delegations | [`0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6`](https://sepolia-explorer.giwa.io/address/0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6) |
 | `BoundDelegatorEnforcer` | ERC-7710 caveat: delegating account and agent bound to the same verified owner, optional verified recipient | [`0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f`](https://sepolia-explorer.giwa.io/address/0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f) |
 | `PaymentGate` | Shop payment gate: allowed token, verified responsible owner, caller bound to that owner; fixed destination. Testnet demo | [`0xF188B4261CC1AA1491a234Ebc5c7E4E9854f0d38`](https://sepolia-explorer.giwa.io/address/0xF188B4261CC1AA1491a234Ebc5c7E4E9854f0d38) |
 

@@ -38,7 +38,7 @@ const H2: Hex = `0x${"22".repeat(32)}`;
 const START_DATE = 1_790_000_000n;
 const VALID_UNTIL = 1_800_000_000;
 
-/** enforcer가 배포되기 전이므로 주소를 인자로 넘긴다 */
+/** 인자로 넘기는 경로(다른 체인·로컬 배포)를 확인하기 위한 테스트용 주소 */
 const F1: Partial<F1EnforcerAddresses> = {
   spendBackedRefillEnforcer: "0x000000000000000000000000000000000000f111",
   limitedCallsEnforcer: "0x000000000000000000000000000000000000F103",
@@ -167,7 +167,10 @@ describe("buildSpendBackedRefillCaveats", () => {
     expect(() => build([{ ...SPEND, authority: H1 }])).toThrow(/루트 위임/);
   });
 
-  it("enforcer 주소가 없으면 만들 수 없다", () => {
+  it("주소를 넘기지 않으면 ADDR_F1을 쓰고, 비어 있으면 만들 수 없다", () => {
+    expect(buildSpendBackedRefillCaveats(REFILL, [SPEND], 0n, START_DATE)[1]!.enforcer).toBe(
+      "0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6",
+    );
     expect(() =>
       buildSpendBackedRefillCaveats(REFILL, [SPEND], 0n, START_DATE, { spendBackedRefillEnforcer: undefined }),
     ).toThrow(/spendBackedRefillEnforcer/);

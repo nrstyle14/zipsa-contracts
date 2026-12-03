@@ -75,9 +75,13 @@ contract SpendBackedRefillHandler is CommonBase, StdUtils {
         if (cfg.token.transfer(cfg.thief, amount_)) drains++;
     }
 
-    /// 누구나 실행하는 충전 시도
-    function refill(address caller_) external atNow {
-        if (_redeem(caller_, cfg.refillContext, cfg.spending, cfg.refillAmount)) refills++;
+    /// 누구나 실행하는 충전 시도. 실행자는 고정 목록에서 고른다 — 무작위 주소를 쓰면 포크 프로파일에서
+    /// 주소마다 RPC를 조회해 요청 제한에 걸린다
+    function refill(uint256 callerSeed_) external atNow {
+        address[4] memory callers_ = [address(this), cfg.agent, cfg.spending, cfg.thief];
+        if (_redeem(callers_[callerSeed_ % callers_.length], cfg.refillContext, cfg.spending, cfg.refillAmount)) {
+            refills++;
+        }
     }
 
     /// 시간 이동 (위임 만료 전까지)
@@ -148,6 +152,7 @@ abstract contract SpendBackedRefillInvariantBase is F11TestBase {
             })
         );
         targetContract(address(handler));
+        targetSender(keeper); // 위와 같은 이유로 발신자도 고정한다
     }
 
     function _ledger() internal view returns (uint256 refilled_, uint256 spent_) {
@@ -178,7 +183,7 @@ abstract contract SpendBackedRefillInvariantBase is F11TestBase {
         handler.payGate(50e6, true);
         for (uint256 i = 0; i < 20 && handler.refills() < 2; i++) {
             handler.spend(SPEND_PER_TX);
-            handler.refill(keeper);
+            handler.refill(i);
             handler.warp(HOUR);
         }
         handler.drain(1);
@@ -193,6 +198,8 @@ abstract contract SpendBackedRefillInvariantBase is F11TestBase {
 /// @dev F0 < T
 /// forge-config: default.invariant.runs = 128
 /// forge-config: default.invariant.depth = 250
+/// forge-config: fork.invariant.runs = 128
+/// forge-config: fork.invariant.depth = 250
 contract SpendBackedRefillInvariantTest is SpendBackedRefillInvariantBase {
     function _initialFloat() internal pure override returns (uint256) {
         return 200e6;
@@ -202,6 +209,8 @@ contract SpendBackedRefillInvariantTest is SpendBackedRefillInvariantBase {
 /// @dev F0 > T + R — 승인된 지출이 충분히 쌓여야 첫 충전이 열린다
 /// forge-config: default.invariant.runs = 128
 /// forge-config: default.invariant.depth = 250
+/// forge-config: fork.invariant.runs = 128
+/// forge-config: fork.invariant.depth = 250
 contract SpendBackedRefillLargeFloatInvariantTest is SpendBackedRefillInvariantBase {
     function _initialFloat() internal pure override returns (uint256) {
         return 1_000e6;

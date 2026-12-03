@@ -1,6 +1,6 @@
 import { encodeAbiParameters, encodePacked, isAddressEqual, type Address, type Hex } from "viem";
 import { ADDR, ADDR_F1, ADDR_M2 } from "./addresses.js";
-import { getDelegationHash, type Caveat, type Delegation, type JipsaPolicy } from "./delegation.js";
+import { getDelegationHash, ROOT_AUTHORITY, type Caveat, type Delegation, type JipsaPolicy } from "./delegation.js";
 
 /** `IERC20.transfer(address,uint256)` 셀렉터 */
 export const TRANSFER_SELECTOR = "0xa9059cbb" as const satisfies Hex;
@@ -388,10 +388,17 @@ export function spendBackedRefillTerms(
 /**
  * 장부로 쓸 수 있는 위임인지 확인하고 해시를 돌려준다.
  * 누적 총액 caveat이 없으면 지출이 장부에 남지 않고, 둘 이상이면 한 번의 지출이 여러 번 적힌다.
+ * 지출용 계정이 스스로 실행할 수 있는 위임이면, 그 키만으로 자기 자신에게 송금해 누계를 공짜로 올릴 수 있다.
  */
 function spendLedgerHash(d: Delegation, spender: Address): Hex {
   if (!isAddressEqual(d.delegator, spender)) {
     throw new Error(`지출 위임의 delegator(${d.delegator})가 policy.spender(${spender})가 아닙니다`);
+  }
+  if (isAddressEqual(d.delegate, spender) || isAddressEqual(d.delegate, ANY_DELEGATE)) {
+    throw new Error("지출용 계정 자신이나 누구나(ANY_DELEGATE) 실행할 수 있는 위임은 승인할 수 없습니다");
+  }
+  if (d.authority.toLowerCase() !== ROOT_AUTHORITY) {
+    throw new Error("승인할 지출 위임은 루트 위임이어야 합니다");
   }
   const ledgers = d.caveats.filter((c) => isAddressEqual(c.enforcer, ADDR.erc20TransferAmountEnforcer));
   const tracksToken = ledgers[0]?.terms.toLowerCase().startsWith(ADDR.tKRW.toLowerCase());

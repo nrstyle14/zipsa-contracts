@@ -3,6 +3,7 @@ import type { Address, Hex } from "viem";
 import { REFILL_LEDGER_ABI, ABI } from "../src/abis.js";
 import { ADDR, DEMO, tkrw } from "../src/addresses.js";
 import {
+  ANY_DELEGATE,
   buildGateCaveats,
   buildSpendBackedRefillCaveats,
   buildSpendCaveats,
@@ -159,8 +160,11 @@ describe("buildSpendBackedRefillCaveats", () => {
     expect(() => build([otherToken])).toThrow(/충전 토큰/);
   });
 
-  it("delegator가 policy.spender가 아닌 위임은 거부한다", () => {
+  it("delegator가 policy.spender가 아니거나, 지출용 계정이 스스로 실행할 수 있는 위임은 거부한다", () => {
     expect(() => build([SPEND, delegation(DEMO.agent, SPEND.caveats, DEMO.owner)])).toThrow(/policy\.spender/);
+    expect(() => build([delegation(SPENDER, SPEND.caveats)])).toThrow(/ANY_DELEGATE/);
+    expect(() => build([delegation(ANY_DELEGATE, SPEND.caveats)])).toThrow(/ANY_DELEGATE/);
+    expect(() => build([{ ...SPEND, authority: H1 }])).toThrow(/루트 위임/);
   });
 
   it("enforcer 주소가 없으면 만들 수 없다", () => {

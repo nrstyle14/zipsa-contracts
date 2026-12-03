@@ -1,4 +1,4 @@
-import type { Abi } from "viem";
+import { parseAbi, type Abi } from "viem";
 import delegationManager from "../abi/DelegationManager.json" with { type: "json" };
 import dojangCaveatEnforcer from "../abi/DojangCaveatEnforcer.json" with { type: "json" };
 import dojangVerifiedGate from "../abi/DojangVerifiedGate.json" with { type: "json" };
@@ -8,6 +8,7 @@ import jipsaPerTxCapEnforcer from "../abi/JipsaPerTxCapEnforcer.json" with { typ
 import jipsaSettlementToken from "../abi/JipsaSettlementToken.json" with { type: "json" };
 import ownerBindingRegistry from "../abi/OwnerBindingRegistry.json" with { type: "json" };
 import refillThresholdEnforcer from "../abi/RefillThresholdEnforcer.json" with { type: "json" };
+import spendBackedRefillEnforcer from "../abi/SpendBackedRefillEnforcer.json" with { type: "json" };
 import boundDelegatorEnforcer from "../abi/BoundDelegatorEnforcer.json" with { type: "json" };
 import paymentGate from "../abi/PaymentGate.json" with { type: "json" };
 
@@ -27,6 +28,18 @@ export const ABI = {
   tKRW: jipsaSettlementToken as Abi,
   ownerBindingRegistry: ownerBindingRegistry as Abi,
   refillThresholdEnforcer: refillThresholdEnforcer as Abi,
+  spendBackedRefillEnforcer: spendBackedRefillEnforcer as Abi,
   boundDelegatorEnforcer: boundDelegatorEnforcer as Abi,
   paymentGate: paymentGate as Abi,
 } as const;
+
+/**
+ * 충전 장부 조회용 ABI — 둘 다 키가 `(DelegationManager 주소, 위임 해시)`다.
+ *
+ * - `refilledMap`: `SpendBackedRefillEnforcer` — 충전 위임의 충전 누계
+ * - `spentMap`: `ERC20TransferAmountEnforcer` — 지출·게이트 위임의 지출 누계
+ */
+export const REFILL_LEDGER_ABI = parseAbi([
+  "function refilledMap(address delegationManager, bytes32 delegationHash) view returns (uint256)",
+  "function spentMap(address delegationManager, bytes32 delegationHash) view returns (uint256)",
+]);

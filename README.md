@@ -34,6 +34,15 @@ Verified Address as the identity source.
    on the agent path, that the caller is bound to that same owner. The agent path needs no
    `approve`: the spending account signs a delegation whose delegate is the gate, and the gate
    redeems it to move funds straight from the spending account to the shop's fixed address.
+7. **Recipient allowlist.** Direct transfers by the agent go only to recipients the owner has
+   registered. The owner adds or removes a recipient with one transaction from the main wallet;
+   the change applies to the next redemption without re-signing any delegation. The check is a
+   caveat at the end of the spending delegation (`AllowedRecipientEnforcer`): it finds the
+   spending account's owner in `OwnerBindingRegistry` and requires the recipient to be on that
+   owner's list. A recipient without a Dojang stamp is still rejected by the earlier
+   `BoundDelegatorEnforcer` check. Payment-gate payments do not use this list. Not yet deployed and
+   not externally reviewed. Design notes:
+   [`docs/design/R1_AllowedRecipient.md`](docs/design/R1_AllowedRecipient.md).
 
 ## Deployed contracts (GIWA Sepolia)
 
@@ -51,6 +60,7 @@ Written by ZIPSA:
 | `RefillThresholdEnforcer` | ERC-7710 caveat: refill only a bound spending account, only below its balance threshold, exact refill amount, owner verified | [`0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C`](https://sepolia-explorer.giwa.io/address/0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C) |
 | `SpendBackedRefillEnforcer` | ERC-7710 caveat: the checks of `RefillThresholdEnforcer`, plus refills must be backed by spending through owner-approved delegations | [`0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6`](https://sepolia-explorer.giwa.io/address/0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6) |
 | `BoundDelegatorEnforcer` | ERC-7710 caveat: delegating account and agent bound to the same verified owner, optional verified recipient | [`0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f`](https://sepolia-explorer.giwa.io/address/0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f) |
+| `AllowedRecipientEnforcer` | ERC-7710 caveat and per-owner recipient list: direct transfers only to recipients the owner registered | to be deployed |
 | `PaymentGate` | Shop payment gate: allowed token, verified responsible owner, caller bound to that owner; fixed destination. Testnet demo | [`0xF188B4261CC1AA1491a234Ebc5c7E4E9854f0d38`](https://sepolia-explorer.giwa.io/address/0xF188B4261CC1AA1491a234Ebc5c7E4E9854f0d38) |
 
 From the delegation-framework (v1.3.0, deployed unchanged):
@@ -162,12 +172,12 @@ Revert data from any of these can be decoded with `decodeRevert` in
 ```bash
 git submodule update --init --recursive
 forge build
-forge test                        # 159 passed, 9 skipped (fork-only), 168 total
+forge test                        # 192 passed, 9 skipped (fork-only), 201 total
 FOUNDRY_PROFILE=fork forge test   # runs the 9 fork tests against the pinned block in foundry.toml
 
 pnpm install
 pnpm -F @jipsa/delegation typecheck
-pnpm -F @jipsa/delegation test    # 66 passed, 5 skipped (need a local fork), 71 total
+pnpm -F @jipsa/delegation test    # 75 passed, 5 skipped (need a local fork), 80 total
 ```
 
 Fork tests skip under the default profile (chain ID is not GIWA Sepolia) and run only with
@@ -197,6 +207,20 @@ deposit-based design kept as a fallback; they are not part of the deployed EIP-7
 Before mainnet: operational roles move to a multisig and timelock.
 
 Contract names use JIPSA, the name used at GASOK submission.
+
+## Limitations
+
+The recipient allowlist stops an agent that is tricked or compromised from sending to an
+address the owner did not register. It does not cover:
+
+- **A compromised spending-account key.** That key can transfer directly without going through
+  a delegation. The loss is bounded by the spending account's balance and the refill headroom
+  of the spend-backed refill delegation.
+- **A compromised main-wallet key.** That key can change the list.
+- **A bad address the owner registers.** Registration takes effect immediately; there is no
+  waiting period or notification.
+
+Recipient lists are public on-chain.
 
 ## Links
 

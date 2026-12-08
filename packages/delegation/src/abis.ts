@@ -11,6 +11,7 @@ import refillThresholdEnforcer from "../abi/RefillThresholdEnforcer.json" with {
 import spendBackedRefillEnforcer from "../abi/SpendBackedRefillEnforcer.json" with { type: "json" };
 import boundDelegatorEnforcer from "../abi/BoundDelegatorEnforcer.json" with { type: "json" };
 import paymentGate from "../abi/PaymentGate.json" with { type: "json" };
+import allowedRecipientEnforcer from "../abi/AllowedRecipientEnforcer.json" with { type: "json" };
 
 /**
  * `forge inspect <컨트랙트> abi` 로 생성한 ABI.
@@ -31,6 +32,7 @@ export const ABI = {
   spendBackedRefillEnforcer: spendBackedRefillEnforcer as Abi,
   boundDelegatorEnforcer: boundDelegatorEnforcer as Abi,
   paymentGate: paymentGate as Abi,
+  allowedRecipientEnforcer: allowedRecipientEnforcer as Abi,
 } as const;
 
 /**
@@ -42,4 +44,19 @@ export const ABI = {
 export const REFILL_LEDGER_ABI = parseAbi([
   "function refilledMap(address delegationManager, bytes32 delegationHash) view returns (uint256)",
   "function spentMap(address delegationManager, bytes32 delegationHash) view returns (uint256)",
+]);
+
+/**
+ * 수신처 허용 목록 관리·조회 ABI — `AllowedRecipientEnforcer`.
+ *
+ * 등록·삭제는 **소유자(메인 지갑)가 직접** 보낸다. 목록의 열쇠가 `msg.sender`라서
+ * 다른 주소가 보내면 그 주소의 목록이 바뀔 뿐 검사에는 쓰이지 않는다.
+ */
+export const ALLOWED_RECIPIENT_ABI = parseAbi([
+  "function allowRecipient(address recipient)",
+  "function removeRecipient(address recipient)",
+  "function isAllowed(address owner, address recipient) view returns (bool)",
+  "function recipientsOf(address owner) view returns (address[])",
+  "event RecipientAllowed(address indexed owner, address indexed recipient)",
+  "event RecipientRemoved(address indexed owner, address indexed recipient)",
 ]);

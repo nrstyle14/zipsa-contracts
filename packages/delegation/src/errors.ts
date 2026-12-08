@@ -26,6 +26,8 @@ export const ERROR_ABI: Abi = [
   ...ABI.refillThresholdEnforcer.filter((f) => f.type === "error"),
   ...ABI.spendBackedRefillEnforcer.filter((f) => f.type === "error"),
   ...ABI.boundDelegatorEnforcer.filter((f) => f.type === "error"),
+  // R1 수신처 허용 목록 — DelegatorNotBound 등 겹치는 에러는 BoundDelegator와 시그니처가 같다
+  ...ABI.allowedRecipientEnforcer.filter((f) => f.type === "error"),
   // M2-1 결제 게이트
   ...ABI.paymentGate.filter((f) => f.type === "error"),
   // tKRW (OZ ERC20) — 빈 결제 계정의 ERC20InsufficientBalance 등
@@ -122,6 +124,12 @@ const KNOWN_CUSTOM: Record<string, string> = {
 
   // ---- F1 지출 (BoundDelegatorEnforcer) ----
   DelegatorNotBound: "위임한 지출용 계정이 어떤 주인에게도 바인딩되어 있지 않습니다",
+
+  // ---- R1 수신처 허용 목록 (AllowedRecipientEnforcer) ----
+  RecipientNotAllowed: "소유자가 등록하지 않은 수신처입니다",
+  RecipientAlreadyAllowed: "이미 등록된 수신처입니다",
+  TooManyRecipients: "수신처 목록이 가득 찼습니다 (최대 32개)",
+  ZeroRecipient: "0 주소는 수신처로 등록할 수 없습니다",
 
   // ---- M2-1 결제 게이트 (PaymentGate) ----
   ZeroAmount: "결제 금액이 0입니다",

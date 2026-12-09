@@ -8,7 +8,7 @@ import {
   type PublicClient,
 } from "viem";
 import { REFILL_LEDGER_ABI } from "./abis.js";
-import { ADDR, ADDR_F1, ADDR_M2 } from "./addresses.js";
+import { ADDR, ADDR_F1, ADDR_M2, ADDR_R1 } from "./addresses.js";
 import { getDelegationHash, ROOT_AUTHORITY, type Caveat, type Delegation, type JipsaPolicy } from "./delegation.js";
 
 /** `IERC20.transfer(address,uint256)` 셀렉터 */
@@ -510,13 +510,40 @@ export function buildSpendBackedRefillCaveats(
 }
 
 /**
+ * 출처: src/enforcers/AllowedRecipientEnforcer.sol `getTermsInfo`
+ * `terms.length == 64` — `abi.encode(registry, token)`.
+ * ⚠️ packed가 아니라 **abi.encode**다.
+ */
+export function allowedRecipientTerms(registry: Address, token: Address): Hex {
+  return encodeAbiParameters([{ type: "address" }, { type: "address" }], [registry, token]);
+}
+
+/** `buildSpendCaveats`의 선택 인자 */
+export interface SpendCaveatOptions {
+  /**
+   * 켜면 묶음 맨 끝에 `AllowedRecipientEnforcer`를 더한다 — 직접 송금이 소유자가 등록한 수신처로만 간다.
+   * 기본 false. 끄면 결과가 이 옵션이 생기기 전과 완전히 같다 (위임 해시 불변).
+   */
+  allowlistedRecipientsOnly?: boolean;
+  /** `AllowedRecipientEnforcer` 주소. 키를 생략하면 `ADDR_R1.allowedRecipientEnforcer` */
+  allowedRecipientEnforcer?: Address;
+}
+
+/**
  * 지출 위임(지출용 계정 → 에이전트) caveat 묶음을 **확정된 순서로** 만든다.
  *
  * ① Timestamp ② JipsaPerTxCap ③ ERC20PeriodTransfer ④ ERC20TransferAmount ⑤ **BoundDelegator**
+ * ⑥ AllowedRecipient (`options.allowlistedRecipientsOnly`일 때만)
  *
  * `buildCaveats`와 같은 금액 검사 순서에, 책임 귀속 검사를 Dojang 대신 BoundDelegator로 바꾼 것이다.
  * 지출용 계정은 도장이 없으므로 Dojang enforcer로는 바인딩된 에이전트도 통과하지 못한다.
  * 회귀 테스트: test/erc7710/BoundDelegator.t.sol
+ *
+ * ⑥은 반드시 ⑤ 뒤에 둔다. 도장 없는 수신처는 ⑤의 `RecipientNotVerified`로, 도장은 있지만 등록하지
+ * 않은 수신처는 ⑥의 `RecipientNotAllowed`로 막혀 차단 사유가 갈린다.
+ * 회귀 테스트: test/erc7710/AllowedRecipientScenario.t.sol · 설계: docs/design/R1_AllowedRecipient.md
+ *
+ * ⚠️ ⑥을 켜면 위임 해시가 달라진다. 지출 증명 기반 충전 위임은 새 해시로 다시 발급할 것.
  *
  * @param policy `JipsaPolicy` 그대로 — `agent`가 delegate, `dailyCap`이 기간 한도
  */
@@ -524,11 +551,23 @@ export function buildSpendCaveats(
   policy: JipsaPolicy,
   startDate?: bigint,
   addresses?: Partial<F1EnforcerAddresses>,
+  options?: SpendCaveatOptions,
 ): Caveat[] {
   const f1 = resolveF1Addresses(addresses, ["boundDelegatorEnforcer"]);
   const start = defaultStartDate(startDate);
 
-  return [
+  let allowedRecipientEnforcer: Address | undefined;
+  if (options?.allowlistedRecipientsOnly) {
+    // `resolveF1Addresses`와 같은 규칙: 명시적으로 넘긴 undefined도 덮어쓴다
+    allowedRecipientEnforcer = { ...ADDR_R1, ...options }.allowedRecipientEnforcer;
+    if (!allowedRecipientEnforcer) {
+      throw new Error(
+        "R1 enforcer 주소가 없습니다: allowedRecipientEnforcer — 배포 후 ADDR_R1을 채우거나 options로 넘기세요",
+      );
+    }
+  }
+
+  const caveats: Caveat[] = [
     { enforcer: ADDR.timestampEnforcer, terms: timestampTerms(policy.validUntil), args: EMPTY_ARGS },
     { enforcer: ADDR.perTxCapEnforcer, terms: perTxCapTerms(ADDR.tKRW, policy.perTxCap), args: EMPTY_ARGS },
     {
@@ -547,6 +586,15 @@ export function buildSpendCaveats(
       args: EMPTY_ARGS,
     },
   ];
+
+  if (allowedRecipientEnforcer) {
+    caveats.push({
+      enforcer: allowedRecipientEnforcer,
+      terms: allowedRecipientTerms(ADDR.bindingRegistry, ADDR.tKRW),
+      args: EMPTY_ARGS,
+    });
+  }
+  return caveats;
 }
 
 // ---------------------------------------------------------------------------

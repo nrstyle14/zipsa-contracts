@@ -89,8 +89,7 @@ export const ADDR_M2: {
 };
 
 /**
- * R1 수신처 허용 목록 enforcer — GIWA Sepolia 배포 전.
- * 배포 후 `forge script script/DeployAllowedRecipient.s.sol` 출력의 주소를 넣는다.
+ * R1 수신처 허용 목록 enforcer — GIWA Sepolia 배포 (블록 43,493,596).
  *
  * 비어 있으면 `buildSpendCaveats`는 `allowlistedRecipientsOnly: true`일 때 주소를 인자로 받지 않는 한 예외를 던진다.
  */
@@ -98,7 +97,7 @@ export const ADDR_R1: {
   /** 소유자별 수신처 목록 · 직접 송금이 소유자가 등록한 수신처로만 가는지 */
   allowedRecipientEnforcer: Address | undefined;
 } = {
-  allowedRecipientEnforcer: undefined,
+  allowedRecipientEnforcer: "0x9E11AaeC60DAb8381958cd39C55fC7Cf18d31f1B",
 };
 
 /**

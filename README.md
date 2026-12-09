@@ -60,7 +60,7 @@ Written by ZIPSA:
 | `RefillThresholdEnforcer` | ERC-7710 caveat: refill only a bound spending account, only below its balance threshold, exact refill amount, owner verified | [`0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C`](https://sepolia-explorer.giwa.io/address/0x7BA5Ef6dFb5712db79A4802FE16B31389242b95C) |
 | `SpendBackedRefillEnforcer` | ERC-7710 caveat: the checks of `RefillThresholdEnforcer`, plus refills must be backed by spending through owner-approved delegations | [`0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6`](https://sepolia-explorer.giwa.io/address/0xF3734150AbC70A21d92f67B8d0B0dAd8f27476c6) |
 | `BoundDelegatorEnforcer` | ERC-7710 caveat: delegating account and agent bound to the same verified owner, optional verified recipient | [`0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f`](https://sepolia-explorer.giwa.io/address/0xeBF1D1C0f1D982f7FeFB6aE0d84bcceF6E6c636f) |
-| `AllowedRecipientEnforcer` | ERC-7710 caveat and per-owner recipient list: direct transfers only to recipients the owner registered | to be deployed |
+| `AllowedRecipientEnforcer` | ERC-7710 caveat and per-owner recipient list: direct transfers only to recipients the owner registered | [`0x9E11AaeC60DAb8381958cd39C55fC7Cf18d31f1B`](https://sepolia-explorer.giwa.io/address/0x9E11AaeC60DAb8381958cd39C55fC7Cf18d31f1B) |
 | `PaymentGate` | Shop payment gate: allowed token, verified responsible owner, caller bound to that owner; fixed destination. Testnet demo | [`0xF188B4261CC1AA1491a234Ebc5c7E4E9854f0d38`](https://sepolia-explorer.giwa.io/address/0xF188B4261CC1AA1491a234Ebc5c7E4E9854f0d38) |
 
 From the delegation-framework (v1.3.0, deployed unchanged):

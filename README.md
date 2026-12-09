@@ -40,7 +40,7 @@ Verified Address as the identity source.
    caveat at the end of the spending delegation (`AllowedRecipientEnforcer`): it finds the
    spending account's owner in `OwnerBindingRegistry` and requires the recipient to be on that
    owner's list. A recipient without a Dojang stamp is still rejected by the earlier
-   `BoundDelegatorEnforcer` check. Payment-gate payments do not use this list. Not yet deployed and
+   `BoundDelegatorEnforcer` check. Payment-gate payments do not use this list. Deployed on GIWA Sepolia;
    not externally reviewed. Design notes:
    [`docs/design/R1_AllowedRecipient.md`](docs/design/R1_AllowedRecipient.md).
 

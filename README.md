@@ -46,7 +46,7 @@ Verified Address as the identity source.
 
 ## Deployed contracts (GIWA Sepolia)
 
-All 17 contracts are verified on Blockscout. Total deployment gas: **14,642,592** (initial 12 contracts: 10,841,972; automatic-refill enforcers: 1,475,025; payment gate: 1,304,310; spend-backed refill enforcer: 1,021,285).
+All 18 contracts are verified on Blockscout. Total deployment gas: **15,351,076** (initial 12 contracts: 10,841,972; automatic-refill enforcers: 1,475,025; payment gate: 1,304,310; spend-backed refill enforcer: 1,021,285; recipient allowlist enforcer: 708,484).
 
 Written by ZIPSA:
 
